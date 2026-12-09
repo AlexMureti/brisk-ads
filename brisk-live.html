@@ -33,7 +33,8 @@
       // Music: "music" plays until the same date, "musicMain" after it. Each is "" (silence), one track, or a
       // list played in order and round again; a track is a path or { src, credit }. version.json can change both.
       var CFG = { csw: "brisk-live/brisk-live-720p-v8.mp4", main: "brisk-live/brisk-live-720p-v8-everyday.mp4", cswEnds: Date.parse("2027-01-02T21:00:00Z"),
-        music: [{ src: "brisk-live/music/wish-background.mp3", credit: "Music: Wish Background · Kevin MacLeod (incompetech.com) · CC BY 4.0" }],
+        music: [{ src: "brisk-live/music/wish-background.mp3", credit: "Music: Wish Background · Kevin MacLeod (incompetech.com) · CC BY 4.0" },
+          { src: "brisk-live/music/lobby-piano-strings.mp3", credit: "" }],
         musicMain: "" };
       var v = document.getElementById("loop");
       function want() { return new Date().getTime() < CFG.cswEnds ? CFG.csw : CFG.main; }

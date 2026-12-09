@@ -6,20 +6,35 @@
     <title>Brisk · Live</title>
     <link rel="icon" href="favicon.png" />
     <style>
+      @font-face { font-family: "Geist"; src: url("brisk-live/Geist.ttf") format("truetype"); font-weight: 100 900; }
       html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #03101a; cursor: none; }
       video { display: block; width: 100%; height: 100%; object-fit: contain; background: #03101a; }
+      /* the box the 16:9 video fills, so the music credit sits on the loop's white band at any screen shape */
+      #frame { position: absolute; left: 50%; top: 50%; width: 100vw; height: 56.25vw; max-width: 177.78vh; max-height: 100vh; transform: translate(-50%, -50%); pointer-events: none; }
+      #credit { position: absolute; right: 2.5%; bottom: 1.5%; margin: 0; white-space: nowrap; color: #646569; opacity: 0; transition: opacity 1.5s;
+        font: 400 1.85vh/1.2 "Geist", sans-serif; font-size: min(1.85vh, 1.04vw); }
+      #credit.on { opacity: 1; }
     </style>
   </head>
   <body>
     <!-- A pre-rendered 720p loop: a TV plays video far more smoothly than it can draw the
          animation live. The animated version is brisk-live-animated.html. -->
     <video id="loop" autoplay muted loop playsinline preload="auto" disablepictureinpicture></video>
+    <!-- Music plays on its own, beside the silent video. The licence (CC BY 4.0) asks for a credit where
+         a listener can find it, so the track's credit shows in the corner while it plays; the full
+         credits are in brisk-live/music/CREDIT.md. -->
+    <audio id="music" preload="auto"></audio>
+    <div id="frame"><p id="credit"></p></div>
     <script>
       // Which loop plays: the festive loop until 00:00 Nairobi time on 3 Jan 2027, then its
       // everyday cut (the same footage, no festive dressing). brisk-live/version.json is read every 15 minutes and can point the page at new
       // files; the video changes in place, so a TV left in fullscreen stays in fullscreen.
       // ("csw" is the dated slot: it was first used for Customer Service Week.)
-      var CFG = { csw: "brisk-live/brisk-live-720p-v8.mp4", main: "brisk-live/brisk-live-720p-v8-everyday.mp4", cswEnds: Date.parse("2027-01-02T21:00:00Z") };
+      // Music: "music" plays until the same date, "musicMain" after it. Each is "" (silence), one track, or a
+      // list played in order and round again; a track is a path or { src, credit }. version.json can change both.
+      var CFG = { csw: "brisk-live/brisk-live-720p-v8.mp4", main: "brisk-live/brisk-live-720p-v8-everyday.mp4", cswEnds: Date.parse("2027-01-02T21:00:00Z"),
+        music: [{ src: "brisk-live/music/wish-background.mp3", credit: "Music: Wish Background · Kevin MacLeod (incompetech.com) · CC BY 4.0" }],
+        musicMain: "" };
       var v = document.getElementById("loop");
       function want() { return new Date().getTime() < CFG.cswEnds ? CFG.csw : CFG.main; }
       function play() { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
@@ -28,8 +43,45 @@
       v.addEventListener("error", function () {
         if (v.getAttribute("src") === CFG.main && CFG.csw !== CFG.main) { v.setAttribute("src", CFG.csw); v.load(); play(); }
       });
+
+      // The music never touches the video: if a track is missing or the browser holds the sound back,
+      // the loop plays on. A TV browser starts sound only after one press (the click or key that
+      // makes the page fullscreen), so every press also starts the music.
+      var a = document.getElementById("music"), credit = document.getElementById("credit");
+      var tracks = [], idx = 0, tracksKey = null, retry = null;
+      function asList(m) {
+        var out = [], i, t;
+        if (!m) return out;
+        if (Object.prototype.toString.call(m) !== "[object Array]") m = [m];
+        for (i = 0; i < m.length; i++) {
+          t = typeof m[i] === "string" ? { src: m[i] } : m[i];
+          if (t && t.src) out.push({ src: t.src, credit: t.credit || "" });
+        }
+        return out;
+      }
+      function wantMusic() { return asList(new Date().getTime() < CFG.cswEnds ? CFG.music : CFG.musicMain); }
+      function playMusic() { if (!tracks.length || a.error) return; var p = a.play(); if (p && p.catch) p.catch(function () {}); }
+      function cue(i) { idx = i; a.loop = tracks.length === 1; a.setAttribute("src", tracks[i].src); credit.textContent = tracks[i].credit; a.load(); playMusic(); }
+      function setMusic(list) {
+        var key = JSON.stringify(list);
+        if (key === tracksKey) return;
+        tracksKey = key; tracks = list; clearTimeout(retry); credit.className = "";
+        if (!tracks.length) { a.pause(); a.removeAttribute("src"); a.load(); return; }
+        cue(0);
+      }
+      a.addEventListener("playing", function () { credit.className = credit.textContent ? "on" : ""; });
+      a.addEventListener("pause", function () { credit.className = ""; });
+      a.addEventListener("ended", function () { if (tracks.length > 1) cue((idx + 1) % tracks.length); });
+      // a missing track or a dropped connection: stay quiet a minute, then try the next one (or the same one again)
+      a.addEventListener("error", function () {
+        if (!a.getAttribute("src") || !tracks.length) return;
+        credit.className = ""; clearTimeout(retry);
+        retry = setTimeout(function () { cue((idx + 1) % tracks.length); }, 60000);
+      });
+
       show(want());
-      setInterval(function () { show(want()); }, 60000);
+      setMusic(wantMusic());
+      setInterval(function () { show(want()); setMusic(wantMusic()); }, 60000);
       setInterval(function () {
         var x = new XMLHttpRequest();
         x.open("GET", "brisk-live/version.json?t=" + new Date().getTime());
@@ -38,15 +90,19 @@
             if (x.status !== 200) return;
             var j = JSON.parse(x.responseText);
             if (j.csw && j.main && j.csw_ends) { CFG.csw = j.csw; CFG.main = j.main; CFG.cswEnds = Date.parse(j.csw_ends); show(want()); }
+            if ("music" in j) CFG.music = j.music;
+            if ("music_main" in j) CFG.musicMain = j.music_main;
+            setMusic(wantMusic());
           } catch (e) {}
         };
         x.send();
       }, 15 * 60000);
-      function goFS() { var el = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen || function () {}).call(el); play(); }
+      function goFS() { var el = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen || function () {}).call(el); play(); playMusic(); }
       addEventListener("click", goFS);
-      addEventListener("keydown", function (e) { if (String(e.key).toLowerCase() === "f") goFS(); });
-      // a screen left running all day: if the browser ever pauses the video, start it again
-      setInterval(function () { if (v.paused) play(); }, 5000);
+      addEventListener("keydown", function (e) { if (String(e.key).toLowerCase() === "f") goFS(); else playMusic(); });
+      addEventListener("touchend", playMusic);
+      // a screen left running all day: if the browser ever pauses the video or the music, start it again
+      setInterval(function () { if (v.paused) play(); if (tracks.length && a.paused) playMusic(); }, 5000);
     </script>
   </body>
 </html>
